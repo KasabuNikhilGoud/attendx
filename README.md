@@ -1,41 +1,31 @@
 # AttendX — AI-Native ERP Attendance System
 
-One platform for attendance, roles, reports and offline-first mobile.
-Single source of truth in PostgreSQL (Supabase), AI-ready from day one —
-built **issue-driven** with **AI code review** on every pull request.
+One platform for attendance, role-based dashboards (student, faculty, HOD,
+admin), reports, and offline-first mobile. Built **issue-driven** with
+**AI code review** on every pull request.
+
+## Architecture
 
 ```text
-┌────────────────────────────────────────────────────────────────┐
-│  Flutter app (offline-first)      Next.js 15 web dashboard     │
-│          ↓ HTTPS + auth                    ↓ HTTPS + auth      │
-│              Supabase  →  Auth  →  RLS  →  PostgreSQL          │
-│         Realtime · Edge Functions · AI tools · audit logs      │
-└────────────────────────────────────────────────────────────────┘
+┌────────────────────┐        ┌────────────────────┐
+│  Flutter mobile    │        │  Next.js 15 web    │
+│  (offline-first)   │        │  (dashboard)       │
+└─────────┬──────────┘        └─────────┬──────────┘
+          │  HTTPS + Supabase Auth      │
+          └──────────────┬──────────────┘
+                         ▼
+          ┌─────────────────────────────┐
+          │  Supabase (PostgreSQL)      │
+          │  Auth · RLS · Realtime      │
+          └─────────────────────────────┘
 ```
 
-## Repo map
+- **No Supabase keys?** Web runs in **demo mode** with built-in fake data;
+  the mobile app shows `DEMO MODE` and works offline.
+- **Keys configured?** Requests go to the matching environment's Supabase
+  project (see [Environments](#environments)).
 
-```text
-attendx/
-├── app/                Flutter mobile app (student/faculty/HOD/admin)
-│   └── lib/
-│       ├── core/       env loading, theme, services, router
-│       └── features/   role dashboards + splash/onboarding
-├── web/                Next.js 15 dashboard (zero-config demo mode!)
-│   └── src/            app routes · lib (data layer + demo data) · components
-├── supabase/           schema.sql (idempotent, RLS) + seed/ (fake users)
-├── docs/               environments.md · workflow.md · ai-native-erp.md
-├── .github/            CI/CD + OpenCode AI workflows + issue templates
-├── .opencode/          AI agents (issue triage, PR reviewer)
-├── AGENTS.md           project rules for every AI agent
-├── opencode.json       OpenCode project config
-└── .devcontainer/      GitHub Codespaces (web-ready on open)
-```
-
-## Quickstart — test the web in 60 seconds (no backend needed)
-
-The web dashboard runs in **demo mode** with built-in fake data when no
-Supabase keys are configured — perfect for GitHub Codespaces:
+## Quickstart — web in 60 seconds (no backend needed)
 
 ```bash
 cd web
@@ -43,10 +33,10 @@ npm install
 npm run dev            # → http://localhost:3000
 ```
 
-Sign in with any role (one-tap prefill on the login page):
+Sign in with any demo role (one-tap prefill on the login page):
 
 | Role    | Email                 | Password    |
-|---|---|---|
+|---------|-----------------------|-------------|
 | Student | `student@attendx.com` | `student123` |
 | Faculty | `faculty@attendx.com` | `faculty123` |
 | HOD     | `hod@attendx.com`     | `hod123`     |
@@ -60,63 +50,78 @@ flutter pub get
 flutter run --dart-define-from-file=.env.test   # TEST world (fake users)
 ```
 
-Create your `app/.env.test` from `app/.env.example` (Supabase Dashboard →
-Settings → API → Project URL + anon key). The splash screen always shows
-which world you're on: `TEST DATABASE` / `STAGING` / `DEMO MODE` — never in
-production.
+Create `app/.env.test` from `app/.env.example` (Supabase Dashboard →
+Settings → API → Project URL + anon key). The splash screen shows the
+current world (`TEST DATABASE` / `STAGING` / `DEMO MODE`) and never shows a
+badge in production.
 
-## Environments — one codebase, three worlds
+## Environments
 
 | Env | Branch | Supabase project | Data |
 |---|---|---|---|
 | **Test** | `develop` | `attendx-test` | fake users + dummy attendance (`seed_test.sql`) |
-| **Main/Staging** | `staging` | `attendx-staging` | schema only + bootstrap admin |
+| **Staging** | `staging` | `attendx-staging` | schema only + bootstrap admin |
 | **Production** | `main` | `attendx-prod` | real users, real data |
 
 ```text
-feature/* → PR → develop → PR → staging → PR → main → tag vX.Y.Z
-   (CI: tests)      (CI+AI review)  (staging APK)   (production release)
+feature/* ──PR──▶ develop ──PR──▶ staging ──PR──▶ main ──tag──▶ vX.Y.Z
+                  (TEST)          (STAGING)      (PROD)
 ```
 
-Production only ever moves by **tags** after a validated staging run.
-Full runbook: [`docs/environments.md`](docs/environments.md) (Supabase setup,
-seeding, re-seeding, go-live checklist).
+Full runbook: [`docs/environments.md`](docs/environments.md).
 
-## How we build — issue-driven + AI review
+## How we build
 
-Every change starts as a **GitHub issue** (✨ feature / 🐞 bug / 🔐 security
-template) → `feat/<slug>` branch → PR into `develop` → promote via PRs.
-Full guide: [`docs/workflow.md`](docs/workflow.md).
+```text
+Issue ─▶ branch from develop ─▶ PR into develop ─▶ CI + AI review ─▶ merge
+```
 
-The **OpenCode AI** workflow (`.github/workflows/opencode.yml`):
+- Every change starts as a **GitHub issue** (feature / bug / security template).
+- PRs go to **`develop` only** — `main` and `staging` move by promotion PRs.
+- AI agents in `.github/workflows/opencode.yml`:
 
-| Job | Trigger | Does |
+| Job | Trigger | Result |
 |---|---|---|
-| `issue-triage` | new issue | posts clarity check, scope, work plan, branch name, env plan, security notes |
-| `pr-review` | PR opened/updated | structured review: findings 🔴🟠🟡🔵 with `file:line`, security pass/fail, verdict |
-| `security-audit` | weekly + manual | `npm audit` + `flutter analyze` + secret scan → posts to the security tracker issue |
+| `issue-triage` | new issue | clarity check, scope, work plan, branch name |
+| `pr-review` | PR opened/updated | findings (🔴🟠🟡🔵) with `file:line`, security check, verdict |
+| `security-audit` | weekly + manual | `npm audit`, `flutter analyze`, secret scan |
+
+Details: [`docs/workflow.md`](docs/workflow.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md)
 
 ## CI/CD
 
 | Workflow | Trigger | Effect |
 |---|---|---|
 | `quality.yml` | any PR | `flutter test` + `next build` gates |
-| `build-app.yml` | push `develop` / `staging` / tag `v*` | per-environment release APK (+ GitHub Release on tags) |
+| `build-app.yml` | push `develop` / `staging`, tag `v*` | release APK per environment |
 | `opencode.yml` | issues / PRs / weekly | AI triage, AI review, security audit |
+
+## Repo map
+
+```text
+attendx/
+├── app/                Flutter mobile app (role dashboards, offline demo)
+├── web/                Next.js 15 web dashboard (zero-config demo mode)
+├── supabase/           schema.sql + seed/ (seed_test, bootstrap_admin)
+├── docs/               environments · workflow · architecture & roadmap
+├── .github/            CI/CD, OpenCode AI workflows, issue templates
+├── .opencode/          AI agents (issue triage, PR reviewer)
+├── AGENTS.md           rules for every AI agent
+└── .devcontainer/      GitHub Codespaces (web-ready on open)
+```
 
 ## Setup checklist (from zero)
 
-1. [ ] Create Supabase projects: `attendx-test`, `attendx-staging` (+ your
-       existing project = `attendx-prod`); run `supabase/schema.sql` in each.
-2. [ ] Seed: `seed_test.sql` **only** on test; `bootstrap_admin.sql` on
-       staging/prod.
-3. [ ] Fill local env files from the committed `.env.example`s
-       (`app/.env.test`, `web/.env.local`) — never commit them.
-4. [ ] Repo secrets → `Actions`: `SUPABASE_URL_TEST/_STAGING/_PRODUCTION` +
-       `ANON_KEY_*` (APK builds). The AI workflows need **no key** — they
-       auto-pick the best available free OpenCode Zen model and fail over
-       across all of them (optionally pin one via `OPENCODE_MODEL`).
-5. [ ] Branch protection already on `main`/`staging` (PRs required).
+1. Create Supabase projects (`attendx-test`, `attendx-staging`, `attendx-prod`)
+   and run `supabase/schema.sql` in each.
+2. Seed: `seed_test.sql` **only** on test; `bootstrap_admin.sql` on
+   staging/prod.
+3. Copy `.env.example` → real env files (`app/.env.test`, `web/.env.local`)
+   and fill in the keys — never commit them.
+4. Add GitHub Actions secrets: `SUPABASE_URL_*` + `SUPABASE_ANON_KEY_*` for
+   test/staging/production.
+5. AI workflows need no API key (free OpenCode Zen model with failover;
+   optionally pin one via `OPENCODE_MODEL`).
 
 ## Stack
 
@@ -128,16 +133,16 @@ The **OpenCode AI** workflow (`.github/workflows/opencode.yml`):
 | Auth | Supabase Auth, role-based |
 | AI/Review | OpenCode V2 agents in GitHub Actions |
 
-## Docs index
+## Docs
 
-- [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to contribute (PRs go to `develop` only!)
-- [`docs/environments.md`](docs/environments.md) — environments, branches, seeding, CI, go-live
-- [`docs/workflow.md`](docs/workflow.md) — issue → branch → PR → review → promote
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — contribution flow (PRs to `develop`)
+- [`docs/environments.md`](docs/environments.md) — environments, seeding, go-live
+- [`docs/workflow.md`](docs/workflow.md) — issue → branch → PR → promote
 - [`docs/ai-native-erp.md`](docs/ai-native-erp.md) — product vision
 - [`docs/learning-roadmap.md`](docs/learning-roadmap.md) — build order
 - [`web/README.md`](web/README.md) — web specifics
 
 ## Known follow-ups
 
-- `v_student_subject_attendance` view is not class-scoped (percentages read
-  lower than reality with seeded data) — see `docs/environments.md` §7.
+- `v_student_subject_attendance` view is not class-scoped, so seeded
+  percentages read lower than reality — see `docs/environments.md` §7.
